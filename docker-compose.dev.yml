@@ -1,0 +1,66 @@
+version: "3.9"
+
+# Development overrides for docker-compose.yml
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# In dev:
+#   - Backend uses SQLite (no postgres required)
+#   - Backend hot-reloads via nodemon
+#   - Frontend runs Vite dev server with HMR
+#   - No nginx layer
+
+services:
+  # ─── Postgres: disabled in dev (SQLite is used instead) ──────────────────
+  postgres:
+    profiles:
+      - postgres-dev # Only started if explicitly requested
+
+  redis:
+    profiles:
+      - redis-dev
+
+  n8n:
+    profiles:
+      - n8n-dev
+
+  # ─── Backend: nodemon + SQLite ────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: builder # Stop at builder stage (has devDependencies)
+    command: ["npx", "nodemon", "--watch", "src", "--ext", "ts", "--exec", "ts-node src/index.ts"]
+    volumes:
+      - ./backend/src:/app/src         # Live-reload source
+      - ./backend/prisma:/app/prisma   # Prisma schema + migrations
+      - ./backend/uploads:/app/uploads # Local uploads dir
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: file:./dev.db      # SQLite for local dev
+      JWT_SECRET: dev-secret-not-for-production
+      PORT: 3001
+    ports:
+      - "3001:3001"
+    depends_on: []  # No postgres dependency in dev
+    healthcheck:
+      disable: true
+
+  # ─── Frontend: Vite dev server ────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: builder
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    volumes:
+      - ./frontend/src:/app/src       # Live-reload source
+      - ./frontend/public:/app/public
+    environment:
+      VITE_API_URL: http://localhost:3001
+      NODE_ENV: development
+    ports:
+      - "5173:5173"  # Vite default port
+    depends_on:
+      - backend
+    healthcheck:
+      disable: true

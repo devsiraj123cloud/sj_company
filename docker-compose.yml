@@ -1,0 +1,146 @@
+version: "3.9"
+
+networks:
+  dstravels-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  n8n_data:
+    driver: local
+  uploads:
+    driver: local
+  logs:
+    driver: local
+  redis_data:
+    driver: local
+
+services:
+  # ─── PostgreSQL Database ──────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: dstravels-postgres
+    restart: unless-stopped
+    networks:
+      - dstravels-network
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-dstravels}
+      POSTGRES_USER: ${POSTGRES_USER:-dstravels_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dstravels_user} -d ${POSTGRES_DB:-dstravels}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    ports:
+      - "127.0.0.1:5432:5432" # Bind to localhost only for security
+
+  # ─── Redis (optional, reserved for future caching/queues) ─────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: dstravels-redis
+    restart: unless-stopped
+    networks:
+      - dstravels-network
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-changeme}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  # ─── Backend API (Node/Express + Prisma) ─────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dstravels-backend
+    restart: unless-stopped
+    networks:
+      - dstravels-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-dstravels_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-dstravels}?schema=public
+    ports:
+      - "127.0.0.1:3001:3001" # Bind to localhost; Caddy/nginx handles public traffic
+    volumes:
+      - uploads:/app/uploads
+      - logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ─── Frontend (React + Nginx) ─────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: dstravels-frontend
+    restart: unless-stopped
+    networks:
+      - dstravels-network
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:80 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ─── n8n Workflow Automation ──────────────────────────────────────────────
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: dstravels-n8n
+    restart: unless-stopped
+    networks:
+      - dstravels-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    environment:
+      # Basic auth (change these!)
+      N8N_BASIC_AUTH_ACTIVE: "true"
+      N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER:-admin}
+      N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD:?N8N_BASIC_AUTH_PASSWORD is required}
+      # Protocol & host
+      N8N_PROTOCOL: https
+      N8N_HOST: ${N8N_HOST:-n8n.yourdomain.com}
+      N8N_PORT: 5678
+      WEBHOOK_URL: https://${N8N_HOST:-n8n.yourdomain.com}/
+      # Separate n8n DB (uses its own schema in the same postgres instance)
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: ${N8N_DB:-n8n}
+      DB_POSTGRESDB_USER: ${POSTGRES_USER:-dstravels_user}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+      # Timezone & misc
+      GENERIC_TIMEZONE: ${TZ:-Asia/Kolkata}
+      TZ: ${TZ:-Asia/Kolkata}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY is required}
+      EXECUTIONS_PROCESS: main
+      N8N_LOG_LEVEL: info

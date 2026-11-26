@@ -1,0 +1,244 @@
+// Prisma schema for Dstravels Fleet Monitoring System
+// Configured with SQLite for local dev & testing, seamlessly migrates to PostgreSQL for production
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Models
+// ---------------------------------------------------------------------------
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String   @default("ADMIN") // ADMIN, SUPER_ADMIN
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  manualReviews ManualReview[]
+  auditLogs     AuditLog[]
+}
+
+model Driver {
+  id              String      @id @default(cuid())
+  driverId        String      @unique @default(cuid())
+  name            String
+  mobileNumber    String      @unique
+  whatsappNumber  String
+  status          String      @default("ACTIVE") // ACTIVE, INACTIVE
+  joiningDate     DateTime?
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  vehicles          DriverVehicleAssignment[]
+  reports           DailyReport[]
+  callRecords       CallRecord[]
+  whatsappMessages  WhatsAppMessage[]
+}
+
+model Vehicle {
+  id                 String   @id @default(cuid())
+  registrationNumber String   @unique
+  make               String
+  model              String
+  year               Int
+  status             String   @default("ACTIVE") // ACTIVE, INACTIVE, MAINTENANCE
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  assignments DriverVehicleAssignment[]
+  reports     DailyReport[]
+  gpsRecords  GpsRecord[]
+}
+
+model DriverVehicleAssignment {
+  id             String    @id @default(cuid())
+  driverId       String
+  vehicleId      String
+  assignedDate   DateTime
+  unassignedDate DateTime?
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  driver  Driver  @relation(fields: [driverId], references: [id])
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+
+  @@unique([driverId, vehicleId, assignedDate])
+}
+
+model DailyReport {
+  id                 String    @id @default(cuid())
+  reportDate         DateTime
+  driverId           String
+  vehicleId          String
+  whatsappMessageId  String?
+  originalImagePath  String?
+  extractedJson      String?   // JSON stored as string
+  startingKm         Float?
+  endingKm           Float?
+  distanceKm         Float?
+  startingTime       String?
+  endingTime         String?
+  dutyHours          Float?
+  aiConfidence       Float?
+  requiresReview     Boolean   @default(false)
+  status             String    @default("PENDING") // PENDING, APPROVED, REJECTED, REVIEW
+  adminNotes         String?
+  originalValues     String?   // JSON string
+  correctedValues    String?   // JSON string
+  correctedBy        String?
+  correctedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  driver  Driver  @relation(fields: [driverId], references: [id])
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+
+  excelSyncLogs ExcelSyncLog[]
+  manualReviews ManualReview[]
+
+  @@unique([driverId, reportDate])
+  @@index([reportDate])
+  @@index([driverId])
+  @@index([vehicleId])
+  @@index([status])
+}
+
+model WhatsAppMessage {
+  id          String    @id @default(cuid())
+  messageId   String    @unique
+  fromNumber  String
+  toNumber    String
+  messageType String
+  mediaId     String?
+  mediaUrl    String?
+  imagePath   String?
+  rawPayload  String    // JSON string
+  driverId    String?
+  processed   Boolean   @default(false)
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  driver Driver? @relation(fields: [driverId], references: [id])
+}
+
+model CallRecord {
+  id             String    @id @default(cuid())
+  driverId       String
+  mobileNumber   String
+  plivoCallUuid  String?
+  callStatus     String    @default("INITIATED") // INITIATED, RINGING, ANSWERED, COMPLETED, NO_ANSWER, BUSY, FAILED
+  attemptNumber  Int
+  scheduledAt    DateTime
+  initiatedAt    DateTime?
+  answeredAt     DateTime?
+  endedAt        DateTime?
+  duration       Int?
+  cost           Float?
+  rawResponse    String?   // JSON string
+  reportDate     DateTime
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  driver Driver @relation(fields: [driverId], references: [id])
+
+  @@index([driverId, reportDate])
+}
+
+model GpsImport {
+  id           String    @id @default(cuid())
+  fileName     String
+  originalPath String
+  importedBy   String
+  recordCount  Int       @default(0)
+  status       String    @default("PENDING") // PENDING, PROCESSING, DONE, FAILED
+  errorMessage String?
+  importedAt   DateTime
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  gpsRecords GpsRecord[]
+}
+
+model GpsRecord {
+  id                  String   @id @default(cuid())
+  gpsImportId         String
+  vehicleRegistration String
+  recordDate          DateTime
+  startKm             Float?
+  endKm               Float?
+  distanceKm          Float?
+  rawData             String?  // JSON string
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  gpsImport GpsImport @relation(fields: [gpsImportId], references: [id])
+  vehicle   Vehicle?  @relation(fields: [vehicleRegistration], references: [registrationNumber])
+
+  @@index([vehicleRegistration, recordDate])
+}
+
+model ExcelSyncLog {
+  id           String    @id @default(cuid())
+  reportId     String?
+  operation    String    // APPEND, UPDATE
+  status       String    @default("PENDING") // PENDING, SUCCESS, FAILED
+  errorMessage String?
+  retryCount   Int       @default(0)
+  syncedAt     DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  report DailyReport? @relation(fields: [reportId], references: [id])
+}
+
+model ManualReview {
+  id            String   @id @default(cuid())
+  reportId      String
+  reviewedBy    String
+  action        String   // APPROVED, REJECTED, CORRECTED
+  originalData  String   // JSON string
+  correctedData String?  // JSON string
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  report DailyReport @relation(fields: [reportId], references: [id])
+  admin  AdminUser   @relation(fields: [reviewedBy], references: [id])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  adminUserId String?
+  action      String
+  tableName   String
+  recordId    String?
+  oldValues   String?  // JSON string
+  newValues   String?  // JSON string
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  admin AdminUser? @relation(fields: [adminUserId], references: [id])
+}
+
+model SystemSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}

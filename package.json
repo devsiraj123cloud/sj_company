@@ -1,0 +1,20 @@
+{
+  "name": "dstravels-fleet-monitor",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:backend": "npm --workspace=backend run dev",
+    "dev:frontend": "npm --workspace=frontend run dev",
+    "build": "npm --workspace=backend run build",
+    "db:migrate": "npm --workspace=backend run db:migrate",
+    "db:seed": "npm --workspace=backend run db:seed",
+    "db:studio": "npm --workspace=backend run db:studio"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,326 @@
+{
+  "id": "workflow-b-missing-detection",
+  "name": "Dstravels - Missing Driver Detection",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 21 * * *"
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.BACKEND_URL }}/api/monitoring/missing",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "node-get-missing",
+      "name": "Get Missing Drivers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [460, 300],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "backend-basic-auth",
+          "name": "Backend Basic Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-has-missing",
+              "leftValue": "={{ $json.missingDrivers.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-check-missing",
+      "name": "Has Missing Drivers?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign-missing-list",
+              "name": "missingDrivers",
+              "value": "={{ $json.missingDrivers }}",
+              "type": "array"
+            },
+            {
+              "id": "assign-count",
+              "name": "missingCount",
+              "value": "={{ $json.missingDrivers.length }}",
+              "type": "number"
+            },
+            {
+              "id": "assign-date",
+              "name": "runDate",
+              "value": "={{ new Date().toISOString().split('T')[0] }}",
+              "type": "string"
+            },
+            {
+              "id": "assign-timestamp",
+              "name": "triggeredAt",
+              "value": "={{ new Date().toISOString() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-format-data",
+      "name": "Format Missing Drivers",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [900, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKEND_URL }}/api/internal/trigger-calls",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "missingDrivers",
+              "value": "={{ $json.missingDrivers }}"
+            },
+            {
+              "name": "triggeredAt",
+              "value": "={{ $json.triggeredAt }}"
+            },
+            {
+              "name": "runDate",
+              "value": "={{ $json.runDate }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-trigger-calls",
+      "name": "Trigger Automated Calls",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 160],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "backend-basic-auth",
+          "name": "Backend Basic Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKEND_URL }}/api/logs/monitoring-run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "runDate",
+              "value": "={{ new Date().toISOString().split('T')[0] }}"
+            },
+            {
+              "name": "missingCount",
+              "value": "={{ $('Format Missing Drivers').item.json.missingCount }}"
+            },
+            {
+              "name": "callsTriggered",
+              "value": true
+            },
+            {
+              "name": "triggerResponse",
+              "value": "={{ $json }}"
+            },
+            {
+              "name": "completedAt",
+              "value": "={{ new Date().toISOString() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-log-with-calls",
+      "name": "Log Run With Calls",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1340, 160],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "backend-basic-auth",
+          "name": "Backend Basic Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKEND_URL }}/api/logs/monitoring-run",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "runDate",
+              "value": "={{ new Date().toISOString().split('T')[0] }}"
+            },
+            {
+              "name": "missingCount",
+              "value": 0
+            },
+            {
+              "name": "callsTriggered",
+              "value": false
+            },
+            {
+              "name": "completedAt",
+              "value": "={{ new Date().toISOString() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-log-no-missing",
+      "name": "Log Run No Missing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 440],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "backend-basic-auth",
+          "name": "Backend Basic Auth"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Missing Drivers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Missing Drivers": {
+      "main": [
+        [
+          {
+            "node": "Has Missing Drivers?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Missing Drivers?": {
+      "main": [
+        [
+          {
+            "node": "Format Missing Drivers",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Run No Missing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Missing Drivers": {
+      "main": [
+        [
+          {
+            "node": "Trigger Automated Calls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Automated Calls": {
+      "main": [
+        [
+          {
+            "node": "Log Run With Calls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveExecutionProgress": true
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {},
+  "versionId": "1",
+  "triggerCount": 1,
+  "tags": [
+    {
+      "name": "dstravels",
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "monitoring",
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z"
+    }
+  ]
+}
